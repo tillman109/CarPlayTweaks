@@ -198,6 +198,7 @@ static void Apply(UIView *v,UIView *root,CGRect frame,BOOL battery,CGFloat level
 }
 static void Tick(void) {
     if ((ticks++%5)==0) ReadPrefs();
+    if (!enabled && !diagnostics && overlays.count==0) return;
     NSMutableSet<UIView *> *keep=[NSMutableSet set];
     NSMutableString *report=diagnostics?[NSMutableString stringWithFormat:@"CarPlay Tweaks 1.0.0\nDate=%@\nEnabled=%d\n",NSDate.date,enabled]:nil;
     UIDevice *device=UIDevice.currentDevice;
@@ -216,7 +217,7 @@ static void Tick(void) {
                 [report appendFormat:@"\nWindow %@ role=%@ local=%d bounds=%@\n",Name(w),scene.session.role,local,NSStringFromCGRect(w.bounds)];
                 for (UIView *v in all) [report appendFormat:@"%@ frame=%@ hidden=%d alpha=%.2f parent=%@\n",Name(v),NSStringFromCGRect([v convertRect:v.bounds toView:root]),v.hidden,v.alpha,v.superview?Name(v.superview):@"none"];
             }
-            if (!enabled || !local || w.hidden || root.hidden) continue;
+            if (!enabled || !local || w.hidden || root.hidden || root.traitCollection.userInterfaceStyle==UIUserInterfaceStyleUnspecified) continue;
             NSMutableArray<UIView *> *batteries=[NSMutableArray array],*clocks=[NSMutableArray array];
             for (UIView *v in all) {
                 if (!Visible(v,root)) continue;
@@ -249,15 +250,15 @@ static void Tick(void) {
         [report appendFormat:@"\nApplied=%lu\n",(unsigned long)keep.count];
         NSString *dir=NSSearchPathForDirectoriesInDomains(NSCachesDirectory,NSUserDomainMask,YES).firstObject;
         NSString *path=[dir stringByAppendingPathComponent:@"CarPlayTweaks-Status.txt"];
-        if (!path || ![report writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil])
-            [report writeToFile:[NSTemporaryDirectory() stringByAppendingPathComponent:@"CarPlayTweaks-Status.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        if (!path || ![report writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:NULL])
+            [report writeToFile:[NSTemporaryDirectory() stringByAppendingPathComponent:@"CarPlayTweaks-Status.txt"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
     }
 }
 %ctor {
     if (![NSProcessInfo.processInfo.processName isEqualToString:@"CarPlay"]) return;
     dispatch_async(dispatch_get_main_queue(), ^{
-        overlays=[NSMapTable weakToStrongObjectsMapTable];
-        originalOpacity=[NSMapTable weakToStrongObjectsMapTable];
+        overlays=[NSMapTable strongToStrongObjectsMapTable];
+        originalOpacity=[NSMapTable strongToStrongObjectsMapTable];
         ReadPrefs();
         [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(__unused NSTimer *t){ @autoreleasepool { Tick(); } }];
     });
