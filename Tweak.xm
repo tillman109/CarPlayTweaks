@@ -99,7 +99,24 @@ static BOOL Visible(UIView *v, UIView *root) {
         attrs=@{NSFontAttributeName:font,NSForegroundColorAttributeName:ink};
         sz=[value sizeWithAttributes:attrs];
     }
-    [value drawAtPoint:CGPointMake(CGRectGetMidX(shell)-sz.width/2,(h-sz.height)/2) withAttributes:attrs];
+    CGPoint textPoint=CGPointMake(CGRectGetMidX(shell)-sz.width/2,(h-sz.height)/2);
+    BOOL colouredState=self.adaptive && (self.charging || self.lowPower || self.charge<.20);
+    if (colouredState) {
+        // Keep a high-contrast number on charging / low-power / low-battery fills.
+        [value drawAtPoint:textPoint withAttributes:attrs];
+    } else {
+        // Native CarPlay percentage uses a background-tinted knockout, not
+        // opaque white ink. Cut the glyphs through our overlay only so the
+        // actual dock material supplies their colour in either appearance.
+        UIGraphicsImageRendererFormat *format=[UIGraphicsImageRendererFormat defaultFormat];
+        format.opaque=NO;
+        format.scale=MAX(1,self.contentScaleFactor);
+        UIGraphicsImageRenderer *renderer=[[UIGraphicsImageRenderer alloc] initWithSize:b.size format:format];
+        UIImage *glyphs=[renderer imageWithActions:^(__unused UIGraphicsImageRendererContext *context) {
+            [value drawAtPoint:textPoint withAttributes:@{NSFontAttributeName:font,NSForegroundColorAttributeName:UIColor.whiteColor}];
+        }];
+        [glyphs drawInRect:b blendMode:kCGBlendModeDestinationOut alpha:1];
+    }
 }
 @end
 
@@ -238,7 +255,7 @@ static void Tick(void) {
     if ((ticks++%5)==0) ReadPrefs();
     if (!enabled && !diagnostics && overlays.count==0) return;
     NSMutableSet<UIView *> *keep=[NSMutableSet set];
-    NSMutableString *report=diagnostics?[NSMutableString stringWithFormat:@"CarPlay Tweaks 1.0.1\nDate=%@\nEnabled=%d\n",NSDate.date,enabled]:nil;
+    NSMutableString *report=diagnostics?[NSMutableString stringWithFormat:@"CarPlay Tweaks 1.0.2\nDate=%@\nEnabled=%d\n",NSDate.date,enabled]:nil;
     UIDevice *device=UIDevice.currentDevice;
     if (enabled && batteryEnabled && !device.batteryMonitoringEnabled) device.batteryMonitoringEnabled=YES;
     CGFloat level=device.batteryLevel;

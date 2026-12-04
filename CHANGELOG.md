@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.2 — native percentage tint
+- Cut normal battery percentage glyphs through the indicator overlay to reveal the dock material in light and dark mode.
+- Retain high-contrast lettering for adaptive charging, low-power and low-battery states.
+- No changes to clock, sizes, or positioning.
+
 ## 1.0.1 — flicker fix
 - Keep suppressed native status views eligible for discovery.
 - Prefer an owned transparent rendering mask, preserving native visibility and existing third-party masks.
