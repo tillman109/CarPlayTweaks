@@ -8,6 +8,7 @@ static BOOL enabled, batteryEnabled, clockEnabled, batteryBold, clockBold, colou
 static CGFloat batteryScale, clockScale;
 static NSMapTable<UIView *, UIView *> *overlays;
 static NSMapTable<UIView *, NSNumber *> *originalOpacity;
+static NSMapTable<UIView *, CALayer *> *suppressionMasks;
 static NSUInteger ticks;
 static id Pref(NSString *key) {
     return CFBridgingRelease(CFPreferencesCopyAppValue((__bridge CFStringRef)key,(__bridge CFStringRef)Domain));
@@ -35,7 +36,10 @@ static BOOL Good(CGRect r) {
 }
 static BOOL Visible(UIView *v, UIView *root) {
     for (UIView *p=v;p;p=p.superview) {
-        if (p.hidden || p.alpha<.05) return NO;
+        // Our own suppression is not a native visibility change.
+        NSNumber *saved=[originalOpacity objectForKey:p];
+        CGFloat alpha=(saved && p.layer.opacity==0) ? saved.doubleValue : p.alpha;
+        if (p.hidden || alpha<.05) return NO;
         if (p==root) return YES;
     }
     return NO;
@@ -102,9 +106,14 @@ static BOOL Visible(UIView *v, UIView *root) {
 static void Restore(UIView *v) {
     UIView *o=[overlays objectForKey:v];
     if (o) [o removeFromSuperview];
+    [CATransaction begin]; [CATransaction setDisableActions:YES];
+    CALayer *mask=[suppressionMasks objectForKey:v];
+    if (mask && v.layer.mask==mask) v.layer.mask=nil;
     NSNumber *a=[originalOpacity objectForKey:v];
     if (a && v.layer.opacity==0) v.layer.opacity=a.floatValue;
+    [CATransaction commit];
     [overlays removeObjectForKey:v]; [originalOpacity removeObjectForKey:v];
+    [suppressionMasks removeObjectForKey:v];
 }
 static BOOL LocalWindow(UIWindow *w) {
     return [Name(w) isEqualToString:@"DBStatusBarWindow"] &&
@@ -175,24 +184,53 @@ static void Apply(UIView *v,UIView *root,CGRect frame,BOOL battery,CGFloat level
         o.userInteractionEnabled=NO; o.accessibilityElementsHidden=YES;
         o.contentMode=UIViewContentModeRedraw;
         [overlays setObject:o forKey:v];
-        [originalOpacity setObject:@(v.layer.opacity) forKey:v];
-    } else if (v.layer.opacity!=0) {
-        [originalOpacity setObject:@(v.layer.opacity) forKey:v];
     }
-    if (o.superview!=root) { [o removeFromSuperview]; [root addSubview:o]; }
-    o.frame=frame;
-    o.battery=battery;
-    o.dark=root.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark;
-    o.bold=battery?batteryBold:clockBold; o.adaptive=colours;
-    o.charge=level;o.charging=charging;o.lowPower=NSProcessInfo.processInfo.lowPowerModeEnabled;
+    [CATransaction begin];[CATransaction setDisableActions:YES];
+    BOOL newParent=o.superview!=root;
+    if (newParent) { [o removeFromSuperview]; [root addSubview:o]; }
+    BOOL dark=root.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark;
+    BOOL bold=battery?batteryBold:clockBold;
+    BOOL lowPower=NSProcessInfo.processInfo.lowPowerModeEnabled;
+    NSString *clockText=nil;
+    CGFloat fontSize=0;
     if (!battery) {
         UILabel *l=(UILabel *)v;
-        o.clockText=l.text; o.clockFontSize=l.font.pointSize*frame.size.height/MAX(1,[v convertRect:v.bounds toView:root].size.height);
+        clockText=l.text;
+        fontSize=l.font.pointSize*frame.size.height/MAX(1,[v convertRect:v.bounds toView:root].size.height);
     }
-    [o setNeedsDisplay];
-    [root bringSubviewToFront:o];
-    [CATransaction begin];[CATransaction setDisableActions:YES];
-    v.layer.opacity=0;
+    BOOL changed=newParent || !CGRectEqualToRect(o.frame,frame) || o.battery!=battery ||
+        o.dark!=dark || o.bold!=bold || o.adaptive!=colours || o.charging!=charging ||
+        o.lowPower!=lowPower || fabs(o.charge-level)>.0001 ||
+        (!battery && (![o.clockText isEqualToString:clockText] || fabs(o.clockFontSize-fontSize)>.01));
+    if (!CGRectEqualToRect(o.frame,frame)) o.frame=frame;
+    o.battery=battery; o.dark=dark; o.bold=bold; o.adaptive=colours;
+    o.charge=level; o.charging=charging; o.lowPower=lowPower;
+    if (!battery) { o.clockText=clockText; o.clockFontSize=fontSize; }
+    if (changed) [o setNeedsDisplay];
+    if (root.subviews.lastObject!=o) [root bringSubviewToFront:o];
+
+    // Prefer an owned transparent layer mask: it hides only rendering and
+    // leaves UIKit's alpha / hidden state intact for native layout discovery.
+    // Never replace a mask belonging to UIKit or another tweak.
+    CALayer *mask=[suppressionMasks objectForKey:v];
+    if (!v.layer.mask || (mask && v.layer.mask==mask)) {
+        if (!mask) {
+            mask=[CALayer layer]; mask.name=@"CarPlayTweaks.NativeSuppression";
+            mask.backgroundColor=UIColor.clearColor.CGColor;
+            [suppressionMasks setObject:mask forKey:v];
+        }
+        if (!CGRectEqualToRect(mask.frame,v.layer.bounds)) mask.frame=v.layer.bounds;
+        if (v.layer.mask!=mask) v.layer.mask=mask;
+        NSNumber *saved=[originalOpacity objectForKey:v];
+        if (saved && v.layer.opacity==0) v.layer.opacity=saved.floatValue;
+        [originalOpacity removeObjectForKey:v];
+    } else {
+        // Compatibility fallback for views already using a native mask.
+        // Visible() explicitly ignores only the opacity we set ourselves.
+        if (![originalOpacity objectForKey:v] || v.layer.opacity!=0)
+            [originalOpacity setObject:@(v.layer.opacity) forKey:v];
+        if (v.layer.opacity!=0) v.layer.opacity=0;
+    }
     [CATransaction commit];
     [keep addObject:v];
 }
@@ -200,7 +238,7 @@ static void Tick(void) {
     if ((ticks++%5)==0) ReadPrefs();
     if (!enabled && !diagnostics && overlays.count==0) return;
     NSMutableSet<UIView *> *keep=[NSMutableSet set];
-    NSMutableString *report=diagnostics?[NSMutableString stringWithFormat:@"CarPlay Tweaks 1.0.0\nDate=%@\nEnabled=%d\n",NSDate.date,enabled]:nil;
+    NSMutableString *report=diagnostics?[NSMutableString stringWithFormat:@"CarPlay Tweaks 1.0.1\nDate=%@\nEnabled=%d\n",NSDate.date,enabled]:nil;
     UIDevice *device=UIDevice.currentDevice;
     if (enabled && batteryEnabled && !device.batteryMonitoringEnabled) device.batteryMonitoringEnabled=YES;
     CGFloat level=device.batteryLevel;
@@ -247,7 +285,7 @@ static void Tick(void) {
     }
     for (UIView *v in overlays.keyEnumerator.allObjects) if (![keep containsObject:v]) Restore(v);
     if (report && ticks%5==1) {
-        [report appendFormat:@"\nApplied=%lu\n",(unsigned long)keep.count];
+        [report appendFormat:@"\nApplied=%lu mask=%lu opacityFallback=%lu\n",(unsigned long)keep.count,(unsigned long)suppressionMasks.count,(unsigned long)originalOpacity.count];
         NSString *dir=NSSearchPathForDirectoriesInDomains(NSCachesDirectory,NSUserDomainMask,YES).firstObject;
         NSString *path=[dir stringByAppendingPathComponent:@"CarPlayTweaks-Status.txt"];
         if (!path || ![report writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:NULL])
@@ -259,6 +297,7 @@ static void Tick(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
         overlays=[NSMapTable strongToStrongObjectsMapTable];
         originalOpacity=[NSMapTable strongToStrongObjectsMapTable];
+        suppressionMasks=[NSMapTable strongToStrongObjectsMapTable];
         ReadPrefs();
         [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(__unused NSTimer *t){ @autoreleasepool { Tick(); } }];
     });
