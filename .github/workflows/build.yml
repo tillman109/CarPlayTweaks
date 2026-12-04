@@ -1,0 +1,41 @@
+name: Build CarPlay Tweaks
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    env:
+      THEOS: ${{ github.workspace }}/theos-roothide
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: brew install ldid-procursus make dpkg
+      - name: Checkout RootHide Theos
+        uses: actions/checkout@v4
+        with:
+          repository: roothide/theos
+          path: theos-roothide
+          submodules: recursive
+      - name: Install SDK
+        run: '"$THEOS/bin/install-sdk" iPhoneOS16.5'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Validate plists
+        run: |
+          find . -path './theos-roothide' -prune -o -name '*.plist' -print0 | xargs -0 -n1 plutil -lint
+      - name: Build package
+        run: |
+          xcodebuild -version
+          gmake package FINALPACKAGE=1
+          for package in packages/*.deb; do
+            dpkg-deb -I "$package"
+            dpkg-deb -c "$package"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CarPlayTweaks-deb
+          path: packages/*.deb
+          if-no-files-found: error

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict><key>title</key><string>Diagnostics</string><key>items</key><array><dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Status bar inventory</string><key>footerText</key><string>When enabled, the CarPlay process records view classes and geometry (no message text). Reconnect CarPlay while parked.</string></dict><dict><key>cell</key><string>PSSwitchCell</string><key>label</key><string>Enable Diagnostics</string><key>defaults</key><string>com.tillman109.carplaytweaks</string><key>key</key><string>Diagnostics</string><key>default</key><false/></dict></array></dict>
+</plist>
