@@ -1,6 +1,6 @@
 Package: com.tillman109.carplaytweaks
 Name: CarPlay Tweaks
-Version: 1.0.3
+Version: 1.0.4
 Architecture: iphoneos-arm64e
 Description: Experimental larger CarPlay battery and clock with independent controls.
 Maintainer: CarPlay Tweaks Project

@@ -80,7 +80,17 @@ static BOOL Visible(UIView *v, UIView *root) {
     [body setStroke]; outline.lineWidth=1.2; [outline stroke];
     CGRect inner=CGRectInset(shell,1.7,1.7);
     UIBezierPath *base=[UIBezierPath bezierPathWithRoundedRect:inner cornerRadius:h*.13];
-    [body setFill]; [base fill];
+    // White digits need a darker interior in dark mode, particularly
+    // for the normally white battery and the yellow low-power battery.
+    // Keep the outer shell and nub colour, and preserve charging/red fills.
+    UIColor *interior=body;
+    if (self.dark) {
+        if (!(self.adaptive && (self.charging || self.lowPower || self.charge<.20)))
+            interior=[UIColor colorWithWhite:.32 alpha:1];
+        else if (self.adaptive && !self.charging && self.lowPower)
+            interior=[UIColor colorWithRed:.48 green:.35 blue:.03 alpha:1];
+    }
+    [interior setFill]; [base fill];
     CGContextRef ctx=UIGraphicsGetCurrentContext();
     CGContextSaveGState(ctx);
     [base addClip];
@@ -102,14 +112,10 @@ static BOOL Visible(UIView *v, UIView *root) {
     CGPoint textPoint=CGPointMake(CGRectGetMidX(shell)-sz.width/2,(h-sz.height)/2);
     BOOL colouredState=self.adaptive && (self.charging || self.lowPower || self.charge<.20);
     if (self.dark) {
-        // Match the white status-bar signal bars in dark appearance.
-        // A thin dark outline keeps the white digits readable even over
-        // a white or yellow battery fill; the fill and outline stay unchanged.
+        // Use the same solid white text as the clock, without a glyph stroke.
         [value drawAtPoint:textPoint withAttributes:@{
             NSFontAttributeName:font,
-            NSForegroundColorAttributeName:UIColor.whiteColor,
-            NSStrokeColorAttributeName:UIColor.blackColor,
-            NSStrokeWidthAttributeName:@(-16.0)
+            NSForegroundColorAttributeName:UIColor.whiteColor
         }];
     } else if (colouredState) {
         // Keep the existing high-contrast number on adaptive fills in light mode.
@@ -263,7 +269,7 @@ static void Tick(void) {
     if ((ticks++%5)==0) ReadPrefs();
     if (!enabled && !diagnostics && overlays.count==0) return;
     NSMutableSet<UIView *> *keep=[NSMutableSet set];
-    NSMutableString *report=diagnostics?[NSMutableString stringWithFormat:@"CarPlay Tweaks 1.0.3\nDate=%@\nEnabled=%d\n",NSDate.date,enabled]:nil;
+    NSMutableString *report=diagnostics?[NSMutableString stringWithFormat:@"CarPlay Tweaks 1.0.4\nDate=%@\nEnabled=%d\n",NSDate.date,enabled]:nil;
     UIDevice *device=UIDevice.currentDevice;
     if (enabled && batteryEnabled && !device.batteryMonitoringEnabled) device.batteryMonitoringEnabled=YES;
     CGFloat level=device.batteryLevel;

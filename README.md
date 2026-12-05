@@ -1,6 +1,6 @@
 # CarPlay Tweaks
 
-Standalone experimental RootHide tweak for iOS 16 CarPlay. No CarPlay26 dependency. Version 1.0.3 is an on-device test build, not a verified release.
+Standalone experimental RootHide tweak for iOS 16 CarPlay. No CarPlay26 dependency. Version 1.0.4 is an on-device test build, not a verified release.
 
 The master switch defaults off. Enable in iPhone Settings > CarPlay Tweaks while parked. Disconnect and reconnect or respring after changes. The clock and battery use native view positions rather than fixed coordinates. If the native status item cannot be identified safely, it remains unchanged. The requested scale is limited by available geometry. Test with CarPlay26 both enabled and disabled.
 
